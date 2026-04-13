@@ -1,122 +1,67 @@
-# Orders Dashboard — Mini CRM
 
-Мини-дашборд заказов: RetailCRM → Supabase → Next.js → Vercel + Telegram-уведомления.
 
-## Архитектура
+## Промпты для Claude
 
-```
-mock_orders.json → RetailCRM API → Supabase (PostgreSQL) → Next.js Dashboard (Vercel)
-                                          ↓
-                                   Telegram Bot (уведомления > 50K ₸)
-```
+### Промпт 1: Генерация всего проекта
+> «Построй мини-дашборд заказов. Есть аккаунты RetailCRM, Supabase, Vercel, Telegram Bot. Вот mock_orders.json — 50 заказов. Нужно: скрипт загрузки в RetailCRM через API, скрипт синхронизации RetailCRM → Supabase, дашборд на Next.js с графиками (данные из Supabase, деплой на Vercel), и Telegram-бот для уведомлений о заказах > 50,000 ₸.»
 
-## Быстрый старт
+Claude сгенерировал полную структуру проекта: 4 скрипта, дашборд, SQL-схему, конфиги, README.
 
-### 1. Установка зависимостей
+### Промпт 2: Фикс ошибки API
+> «Скрипт upload выдаёт "API method not found". Вот что возвращает API...»
 
-```bash
-npm install
-```
+Claude предложил проверить доступные endpoint'ы, нашли что `/api/v5/credentials` не работает, а `/api/v5/orders` — работает.
 
-### 2. Настройка переменных окружения
+### Промпт 3: Фикс типа заказа
+> «Все 50 заказов выдают ошибку "OrderType with code eshop-individual does not exist"»
 
-Скопируйте `.env.example` → `.env` и заполните:
+Claude предложил проверить справочник типов через `/api/v5/reference/order-types`. Оказалось что в демо-аккаунте тип заказа — `main`, а не `eshop-individual`. Заменили в скрипте.
 
-```
-RETAILCRM_URL=https://your-shop.retailcrm.ru
-RETAILCRM_API_KEY=your-api-key
-SUPABASE_URL=https://xxx.supabase.co
-SUPABASE_ANON_KEY=eyJ...
-TELEGRAM_BOT_TOKEN=123456:ABC...
-TELEGRAM_CHAT_ID=your-chat-id
-```
+### Промпт 4: Фикс CSS
+> «Build Error: @import rules must precede all rules aside from @charset and @layer statements»
 
-### 3. Создание таблицы в Supabase
+Claude объяснил, что `@import url(...)` должен быть перед директивами `@tailwind`. Переставили строки местами.
 
-Зайдите в Supabase Dashboard → SQL Editor → выполните содержимое `scripts/supabase-schema.sql`
+### Промпт 5: Фикс Vercel деплоя
+> «Error: supabaseUrl is required»
 
-### 4. Загрузка заказов в RetailCRM
+Vercel не видел переменные окружения — нужно было добавить их в Settings → Environment Variables и сделать Redeploy.
 
-```bash
-npm run upload
-```
-
-### 5. Синхронизация RetailCRM → Supabase
-
-```bash
-npm run sync
-```
-
-### 6. Запуск дашборда
-
-```bash
-npm run dev
-# Открыть http://localhost:3000
-```
-
-### 7. Telegram-уведомления
-
-```bash
-# Сначала напишите боту /start в Telegram
-npm run notify        # разовая проверка
-npm run notify:poll   # постоянный мониторинг
-```
-
-### 8. Деплой на Vercel
-
-```bash
-vercel
-# или через GitHub: подключите репо в Vercel Dashboard
-# Не забудьте добавить Environment Variables:
-# NEXT_PUBLIC_SUPABASE_URL и NEXT_PUBLIC_SUPABASE_ANON_KEY
-```
-
-## Структура проекта
-
-```
-├── pages/
-│   ├── _app.js           # Next.js обёртка
-│   └── index.js          # Дашборд с графиками
-├── lib/
-│   └── supabase.js       # Supabase клиент
-├── scripts/
-│   ├── supabase-schema.sql    # SQL для создания таблицы
-│   ├── upload-to-retailcrm.js # Загрузка заказов в CRM
-│   ├── sync-to-supabase.js    # Синхронизация CRM → Supabase
-│   └── telegram-notify.js     # Telegram-бот уведомлений
-├── styles/
-│   └── globals.css       # Стили Tailwind + кастомная тема
-├── mock_orders.json      # 50 тестовых заказов
-└── README.md
-```
-
-## Промпты для Claude Code
-
-### Промпт 1: Создание скрипта загрузки в RetailCRM
-> «Напиши Node.js скрипт который читает mock_orders.json и загружает все 50 заказов в RetailCRM через API v5 POST /api/v5/orders/create. Учти rate limit 10 req/sec. Формат данных: application/x-www-form-urlencoded, параметр order — JSON-строка.»
-
-### Промпт 2: Синхронизация в Supabase
-> «Напиши скрипт который забирает заказы из RetailCRM GET /api/v5/orders с пагинацией и записывает в Supabase REST API. Трансформируй данные: вычисли total_sum из items, извлеки город и UTM.»
-
-### Промпт 3: Дашборд
-> «Создай Next.js страницу-дашборд. Тёмная тема. Данные из Supabase через @supabase/supabase-js. 4 KPI карточки (заказы, выручка, средний чек, крупные заказы). Графики: выручка по городам (BarChart), UTM источники (PieChart), распределение сумм, топ товаров. Таблица последних заказов. Используй Recharts.»
-
-### Промпт 4: Telegram-бот
-> «Напиши скрипт Telegram-бота. При запуске проверяет заказы из RetailCRM на сумму > 50,000 ₸ и отправляет уведомление с деталями заказа. Два режима: --check (разово) и --poll (каждые 60 сек).»
+---
 
 ## Где застрял и как решил
 
-1. **RetailCRM формат POST-запросов** — API принимает только `application/x-www-form-urlencoded`, вложенные объекты передаются как JSON-строка в параметре `order`. Документация не сразу очевидна — решение нашёл в примерах API.
+### 1. RetailCRM API — endpoint credentials не работает
+**Проблема:** Скрипт проверял API через `/api/v5/credentials`, но этот метод возвращал 404.
+**Решение:** Проверили `/api/api-versions` — API v5 доступен. Заменили проверку на `/api/v5/orders?limit=20` — работает.
 
-2. **Supabase RLS** — по умолчанию Row Level Security блокирует запросы с anon-ключом. Нужно создать policy `Allow anonymous read access` через SQL Editor.
+### 2. RetailCRM — неизвестный тип заказа
+**Проблема:** Все 50 заказов не загружались — `"OrderType with code eshop-individual does not exist"`.
+**Решение:** Запросили `/api/v5/reference/order-types` — в демо-аккаунте единственный тип `main`. Заменили `orderType` в скрипте загрузки.
 
-3. **Telegram chat_id** — чтобы бот мог отправлять сообщения, нужно сначала написать ему `/start`, затем скрипт определит chat_id через `getUpdates`.
+### 3. RetailCRM — параметр limit
+**Проблема:** API требует limit = 20, 50 или 100. Значение `1` не принимается.
+**Решение:** Заменили `limit=1` на `limit=20`.
+
+### 4. CSS @import порядок
+**Проблема:** Next.js не собирался — `@import` шёл после `@tailwind` директив.
+**Решение:** Перенесли `@import url(...)` в самое начало файла, перед `@tailwind base/components/utilities`.
+
+### 5. Vercel — отсутствуют env variables
+**Проблема:** При деплое Supabase клиент не мог найти URL — переменные окружения не были заданы.
+**Решение:** Добавили `NEXT_PUBLIC_SUPABASE_URL` и `NEXT_PUBLIC_SUPABASE_ANON_KEY` в Vercel → Settings → Environment Variables → Redeploy.
+
+### 6. Telegram — chat_id
+**Проблема:** Бот не знал куда отправлять сообщения.
+**Решение:** Сначала написали боту `/start` в Telegram, затем скрипт определил `chat_id` через `getUpdates`.
+
+---
 
 ## Стек
 
 - **RetailCRM** — CRM для хранения заказов
 - **Supabase** — PostgreSQL + REST API
-- **Next.js** — React фреймворк для дашборда
+- **Next.js 14** — React фреймворк для дашборда
 - **Recharts** — графики
 - **Tailwind CSS** — стилизация
 - **Vercel** — хостинг
